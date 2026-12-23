@@ -47,12 +47,6 @@ jobs:
           java -Xmx400m -cp tmp/classi:tmp/json.jar ProvaReale tmp/veri "$LINEE" | tee -a "$GITHUB_STEP_SUMMARY"
           java -Xmx5g -cp tmp/classi:tmp/json.jar ProvaReale tmp/veri "*"
           java -Xmx5g -cp tmp/classi:tmp/json.jar Confronto tmp/veri
-          for f in trip_updates vehicle_positions; do
-            curl -sIL -H 'Accept-Encoding: gzip' $B/rome_rtgtfs_${f}_feed.pb | grep -iE '^(HTTP|location|etag|last-mod|content-(len|enc)|cache|age|accept-r)' | sed "s/^/TESTATE $f /"
-            echo "PESO $f gzip $(curl -sL -H 'Accept-Encoding: gzip' $B/rome_rtgtfs_${f}_feed.pb | wc -c)"
-          done
-          gzip -c tmp/veri/previsioni.pb | wc -c | sed 's/^/PESO previsioni compresse da noi /'
-          for i in 1 2 3 4 5 6 7 8 9; do curl -sIL $B/rome_rtgtfs_vehicle_positions_feed.pb | grep -i '^last-mod' | sed "s/^/RITMO $(date -u +%T) /"; sleep 15; done
 
       - run: cp app/build/outputs/apk/debug/app-debug.apk AvvisoBus.apk
       - uses: actions/upload-artifact@v4

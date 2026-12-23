@@ -3,7 +3,8 @@ package it.app.avvisobus;
 import it.app.avvisobus.core.*;
 import java.io.*;
 import java.net.*;
-import java.util.List;
+import android.os.SystemClock;
+import java.util.*;
 import java.time.LocalDate;
 
 /** Scarica i dati aperti di Roma Servizi per la Mobilità. */
@@ -11,15 +12,19 @@ class Internet {
     private static final String BASE = "https://romamobilita.it/sites/default/files/";
     static final String AGENTE = "AvvisoBus/1.0 (app Android personale)";
 
-    private static byte[] ultimeStime, ultimiMezzi;
-    private static long ultimoScarico;
+    private static final String STIME = "rome_rtgtfs_trip_updates_feed.pb", MEZZI = "rome_rtgtfs_vehicle_positions_feed.pb";
+    private static byte[] stime, mezzi;
+    private static long oraStime, oraMezzi;
+    /** Indirizzi definitivi dopo i rimandi del sito: si evita di rifare il giro ogni volta. */
+    private static final Map<String, URL> diretti = new HashMap<>();
 
     private static HttpURLConnection apri(String nome, int attesa) throws IOException {
-        HttpURLConnection c = (HttpURLConnection) new URL(BASE + nome).openConnection();
+        HttpURLConnection c = (HttpURLConnection) (diretti.containsKey(nome) ? diretti.get(nome) : new URL(BASE + nome)).openConnection();
         c.setConnectTimeout(attesa); c.setReadTimeout(attesa);
         c.setRequestProperty("User-Agent", AGENTE);
         int codice = c.getResponseCode();
-        if (codice != 200) { c.disconnect(); throw new IOException("Roma Mobilità ha risposto con errore " + codice); }
+        if (codice != 200) { c.disconnect(); diretti.remove(nome); throw new IOException("Roma Mobilità ha risposto con errore " + codice); }
+        diretti.put(nome, c.getURL());
         return c;
     }
 
@@ -29,18 +34,22 @@ class Internet {
             ByteArrayOutputStream o = new ByteArrayOutputStream(1 << 18); byte[] b = new byte[1 << 15];
             for (int n; (n = in.read(b)) > 0; ) o.write(b, 0, n);
             return o.toByteArray();
-        } finally { c.disconnect(); }
+        }
     }
 
-    /** Situazione attuale; i file cambiano ogni minuto circa, quindi non si riscaricano prima di 20 secondi. */
-    static synchronized TempoReale tempoReale() throws IOException {
-        long ora = System.currentTimeMillis();
-        if (ultimeStime == null || ora - ultimoScarico > 20000 || ora < ultimoScarico) {
-            byte[] a = scarica("rome_rtgtfs_trip_updates_feed.pb"), b = scarica("rome_rtgtfs_vehicle_positions_feed.pb");
-            ultimeStime = a; ultimiMezzi = b; ultimoScarico = ora;
-        }
+    private static boolean vecchio(long quando, int secondi) { long e = SystemClock.elapsedRealtime() - quando; return quando == 0 || e > secondi * 1000L; }
+
+    static synchronized boolean stimeVecchie(int secondi) { return stime == null || vecchio(oraStime, secondi); }
+
+    /**
+     * Situazione attuale. Il file delle posizioni è piccolo (130 KB) e si riscarica quasi sempre;
+     * quello delle previsioni pesa 850 KB e si riusa finché non supera l'età indicata.
+     */
+    static synchronized TempoReale tempoReale(int etaStime) throws IOException {
+        if (stimeVecchie(etaStime)) { stime = scarica(STIME); oraStime = SystemClock.elapsedRealtime(); }
+        if (mezzi == null || vecchio(oraMezzi, 25)) { mezzi = scarica(MEZZI); oraMezzi = SystemClock.elapsedRealtime(); }
         TempoReale t = new TempoReale();
-        t.leggi(ultimeStime); t.leggi(ultimiMezzi);
+        t.leggi(stime); t.leggi(mezzi);
         return t;
     }
 

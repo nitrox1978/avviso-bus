@@ -53,8 +53,8 @@ public class MainActivity extends Activity {
         web.loadUrl(CASA + "index.html");
     }
 
-    @Override protected void onResume() { super.onResume(); web.onResume(); js("tornato()"); lavori.execute(() -> Sveglia.programma(this)); }
-    @Override protected void onPause() { web.onPause(); super.onPause(); }
+    @Override protected void onResume() { super.onResume(); web.onResume(); web.resumeTimers(); js("tornato()"); lavori.execute(() -> Sveglia.programma(this)); }
+    @Override protected void onPause() { web.evaluateJavascript("typeof inPausa==='function'&&inPausa()", null); web.onPause(); web.pauseTimers(); super.onPause(); }
     @Override protected void onDestroy() { lavori.shutdown(); web.destroy(); super.onDestroy(); }
     @Override public void onRequestPermissionsResult(int c, String[] p, int[] g) { js("tornato()"); }
     @SuppressWarnings("deprecation")
@@ -62,6 +62,7 @@ public class MainActivity extends Activity {
 
     private void js(String s) { runOnUiThread(() -> { if (!isDestroyed()) web.evaluateJavascript("typeof tornato==='function'&&" + s, null); }); }
 
+    private String versione() { try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (PackageManager.NameNotFoundException e) { return ""; } }
     private boolean notificheOk() { return getSystemService(NotificationManager.class).areNotificationsEnabled(); }
     private boolean batteriaOk() { return getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName()); }
 
@@ -81,7 +82,7 @@ public class MainActivity extends Activity {
                 JSONArray a = new JSONArray();
                 for (Avviso x : Archivio.avvisi(MainActivity.this)) a.put(x.json());
                 ConnectivityManager cm = getSystemService(ConnectivityManager.class);
-                return o.put("avvisi", a).put("linee", Archivio.linee(MainActivity.this)).put("notifiche", notificheOk()).put("batteria", batteriaOk())
+                return o.put("versione", versione()).put("avvisi", a).put("linee", Archivio.linee(MainActivity.this)).put("notifiche", notificheOk()).put("batteria", batteriaOk())
                         .put("sveglie", Sveglia.esatte(MainActivity.this)).put("scarico", scaricoInCorso).put("wifi", cm.getActiveNetwork() != null && !cm.isActiveNetworkMetered()).toString();
             } catch (JSONException e) { return "{\"avvisi\":[]}"; }
         }
@@ -137,7 +138,7 @@ public class MainActivity extends Activity {
                     Rete r = Archivio.rete(MainActivity.this);
                     if (r == null) return;
                     TempoReale t = null; String errore = "";
-                    try { t = Internet.tempoReale(); } catch (Exception e) { errore = "Tempo reale non raggiungibile: vedi solo gli orari previsti"; }
+                    try { t = Internet.tempoReale(90); } catch (Exception e) { errore = "Tempo reale non raggiungibile: vedi solo gli orari previsti"; }
                     long ora = System.currentTimeMillis() / 1000;
                     if (t != null && ora - t.ora > 600) { errore = "Dati in tempo reale fermi dalle " + ServizioAvvisi.ora(t.ora); t = null; }
                     js("arrivati(" + Vista.tutto(r, Archivio.avvisi(MainActivity.this), t, ora, errore) + ")");

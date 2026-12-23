@@ -63,3 +63,9 @@ progress{width:100%;height:10px;accent-color:var(--porpora);margin-top:20px}
 .leaflet-container{font:14px Roboto,sans-serif}
 .sulbus{display:flex;align-items:center;justify-content:center;border-radius:6px;background:var(--verde);color:#fff;border:2px solid #fff;font:700 14px "Roboto Condensed",sans-serif-condensed,sans-serif;box-shadow:0 1px 4px #0007}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+dialog{width:min(300px,calc(100vw - 48px));padding:28px 24px 20px;border:0;border-radius:8px;color:inherit;text-align:center}
+dialog::backdrop{background:#23191baa}
+dialog .icona{width:88px;height:88px;stroke:none}
+dialog h2{margin:14px 0 0;font:500 24px/1.2 "Roboto Condensed",sans-serif-condensed,Roboto,sans-serif}
+dialog p{margin:4px 0 0;color:var(--grigio)}
+dialog .autore{margin-top:14px;color:var(--inchiostro);font-weight:500}

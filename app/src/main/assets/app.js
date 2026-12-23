@@ -10,7 +10,7 @@ let stato = {avvisi: []}, live = null, pagina = 'casa', bozza = null, timer = 0,
 function carica() { stato = JSON.parse(T.stato()); }
 function avvisa(t) { const m = $('#messaggio'); m.textContent = t; m.hidden = false; clearTimeout(avvisa.t); avvisa.t = setTimeout(() => m.hidden = true, 4000); }
 function vai(p, titolo) {
-  pagina = p; $('#titolo').textContent = titolo; $('#torna').hidden = p === 'casa' || (p === 'linee' && !stato.dati); $('#imposta').hidden = p !== 'casa';
+  pagina = p; $('#titolo').textContent = titolo; $('#torna').hidden = p === 'casa' || (p === 'linee' && !stato.dati); $('#imposta').hidden = $('#info').hidden = p !== 'casa';
   vista.hidden = p === 'mappa'; $('#mappa').hidden = p !== 'mappa'; vista.scrollTop = 0;
 }
 function giorniTesto(g) {
@@ -33,7 +33,7 @@ function disegnaCasa() {
   if (pagina !== 'casa') return;
   const p = [];
   if (!stato.notifiche) p.push(['notifiche', 'Le notifiche sono bloccate: senza, non posso avvisarti.', 'Permetti le notifiche']);
-  if (!stato.batteria) p.push(['batteria', 'Il risparmio batteria può fermare gli avvisi a schermo spento.', 'Escludi l’app dal risparmio batteria']);
+  if (!stato.batteria) p.push(['batteria', 'Con il risparmio batteria gli avvisi possono fermarsi e l’app consuma di più, perché deve tenere sveglio il telefono.', 'Escludi l’app dal risparmio batteria']);
   if (!stato.sveglie) p.push(['sveglie', 'Senza il permesso per le sveglie il controllo può partire in ritardo.', 'Permetti le sveglie']);
   let h = p.map(x => `<div class="fascia">${x[1]}<button data-permesso="${x[0]}">${x[2]}</button></div>`).join('');
   if (live && live.errore) h += `<div class="fascia">${esc(live.errore)}</div>`;
@@ -44,7 +44,7 @@ function disegnaCasa() {
 }
 function scheda(a) {
   const v = live && live.avvisi[a.id], n = a.nome || a.tratte.map(t => t.nomeLinea).join(' o ') + ' da ' + a.tratte[0].nomeFermata;
-  const l = !v ? '<li><span class="nota" style="grid-column:1/-1">Cerco i prossimi arrivi…</span></li>' : v.arrivi.slice(0, 6).map(riga).join('') || '<li><span class="nota" style="grid-column:1/-1">Nessun passaggio nelle prossime 3 ore</span></li>';
+  const l = !v ? '<li><span class="nota" style="grid-column:1/-1">Cerco i prossimi arrivi…</span></li>' : v.arrivi.filter(r => r.quando > Date.now() / 1000 - 45).slice(0, 6).map(riga).join('') || '<li><span class="nota" style="grid-column:1/-1">Nessun passaggio nelle prossime 3 ore</span></li>';
   return `<section class="avviso${a.attivo ? '' : ' spento'}"><div class="testa"><div><h2>${esc(n)}</h2><p class="nota">${a.attivo ? 'Avvisa' : 'Avviso spento,'} ${giorniTesto(a.giorni)}, ${hm(a.inizio)}–${hm(a.fine)}</p></div>
   <button class="leva" role="switch" aria-checked="${a.attivo}" aria-label="Avviso attivo" data-leva="${esc(a.id)}"><i></i></button></div>
   <ul class="arrivi">${l}</ul><div class="azioni"><button data-mappa="${esc(a.id)}">Vedi sulla mappa</button><button data-modifica="${esc(a.id)}">Modifica</button></div></section>`;
@@ -60,8 +60,15 @@ function riga(r) {
   const min = m < 1 ? '<small>adesso</small>' : m > 59 ? ora(r.quando) : `${m}<small>min</small>`;
   return `<li class="${r.fonte === 0 ? 'orario' : ''}">${targa(r.linea, r.nomeLinea)}<div class="dove"><b>${esc(r.nomeFermata)}</b><span>${m > 59 ? '' : ora(r.quando) + ', '}${come}</span></div><div class="min">${min}</div>${s}</li>`;
 }
-function aggiorna() { clearTimeout(timer); if (pagina === 'casa' || pagina === 'mappa') { if (stato.avvisi.length) T.arrivi(); timer = setTimeout(aggiorna, 30000); } }
-function arrivati(o) { live = o; if (pagina === 'casa') { const y = vista.scrollTop; disegnaCasa(); vista.scrollTop = y; } else if (pagina === 'mappa') disegnaMappa(); }
+let conta = 0;
+function ridisegna() { if (pagina !== 'casa') return; const y = vista.scrollTop; disegnaCasa(); vista.scrollTop = y; }
+function aggiorna() {              // scarica una volta al minuto, i minuti scorrono da soli ogni 20 secondi
+  inPausa(); if (pagina !== 'casa' && pagina !== 'mappa') return;
+  if (stato.avvisi.length) T.arrivi();
+  timer = setTimeout(aggiorna, 60000); conta = setInterval(ridisegna, 20000);
+}
+function inPausa() { clearTimeout(timer); clearInterval(conta); }
+function arrivati(o) { live = o; if (pagina === 'casa') ridisegna(); else if (pagina === 'mappa') disegnaMappa(); }
 
 // ---------- Mappa ----------
 function apriMappa(id) {
@@ -173,6 +180,8 @@ vista.addEventListener('click', e => {
   else if (d.soglia) { const m = +d.soglia, i = bozza.soglie.indexOf(m); if (i < 0) bozza.soglie.push(m); else bozza.soglie.splice(i, 1); b.setAttribute('aria-pressed', i < 0); }
 });
 $('#torna').onclick = () => indietro(); $('#imposta').onclick = linee;
-function indietro() { if (pagina === 'casa' || !stato.dati) return false; casa(); return true; }
-function tornato() { carica(); if (pagina === 'casa') { if (stato.dati) { disegnaCasa(); aggiorna(); } } return true; }
+$('#info').onclick = () => { $('#versione').textContent = 'Versione ' + (stato.versione || ''); $('#scheda').showModal(); };
+$('#chiudi').onclick = () => $('#scheda').close();
+function indietro() { if ($('#scheda').open) { $('#scheda').close(); return true; } if (pagina === 'casa' || !stato.dati) return false; casa(); return true; }
+function tornato() { carica(); if (pagina === 'casa') { if (stato.dati) { ridisegna(); aggiorna(); } } else if (pagina === 'mappa') aggiorna(); return true; }
 casa();

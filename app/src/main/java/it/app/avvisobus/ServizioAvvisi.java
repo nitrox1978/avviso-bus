@@ -17,6 +17,7 @@ public class ServizioAvvisi extends Service {
     private HandlerThread filo; private Handler h; private PowerManager.WakeLock sveglio;
     private final Notifiche notifiche = new Notifiche();
     private int errori = 0;
+    private Notification ultima; private String ultimoTesto = "";
     private final Runnable giro = this::controlla;
 
     @Override public IBinder onBind(Intent i) { return null; }
@@ -46,7 +47,7 @@ public class ServizioAvvisi extends Service {
     private Notification fissa(String titolo, String testo) {
         PendingIntent b = PendingIntent.getService(this, 2, new Intent(this, ServizioAvvisi.class).setAction(BASTA), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CANALE_CONTROLLO).setSmallIcon(R.drawable.ic_bus).setColor(getColor(R.color.barra)).setContentTitle(titolo)
-                .setContentText(testo).setStyle(new Notification.BigTextStyle().bigText(testo)).setOngoing(true).setOnlyAlertOnce(true).setContentIntent(apri(this))
+                .setContentText(testo).setStyle(new Notification.BigTextStyle().bigText(testo)).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(true).setWhen(System.currentTimeMillis()).setContentIntent(apri(this))
                 .addAction(new Notification.Action.Builder(null, "Basta per oggi", b).build()).build();
     }
 
@@ -58,7 +59,8 @@ public class ServizioAvvisi extends Service {
     }
 
     @Override public int onStartCommand(Intent i, int f, int id) {
-        Notification n = fissa("Controllo i bus", "Cerco i prossimi arrivi…");
+        sveglio.acquire(60000);
+        Notification n = ultima != null ? ultima : fissa("Controllo i bus", "Cerco i prossimi arrivi…");
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE); else startForeground(1, n);
         boolean basta = i != null && BASTA.equals(i.getAction());
         h.post(() -> { if (basta) bastaPerOggi(); h.removeCallbacks(giro); giro.run(); });
@@ -76,32 +78,61 @@ public class ServizioAvvisi extends Service {
         for (Avviso a : Archivio.avvisi(this)) if (a.inCorso(ora, Arrivi.ROMA) != null) attivi.add(a);
         Rete r = Archivio.rete(this);
         if (attivi.isEmpty() || r == null) { fermati(); return; }
-        sveglio.acquire(180000);
+        sveglio.acquire(60000);
         TempoReale t = null; String problema = "";
-        try { t = Internet.tempoReale(); errori = 0; }
+        try { t = Internet.tempoReale(180); errori = 0; }
         catch (Exception e) { errori++; problema = "Dati in tempo reale non raggiungibili"; }
         ora = System.currentTimeMillis() / 1000;
         if (t != null && ora - t.ora > 600) { problema = "Dati in tempo reale fermi dalle " + ora(t.ora); t = null; }
+        // se sta per scattare un avviso servono previsioni fresche
+        if (t != null && Internet.stimeVecchie(75)) for (Avviso a : attivi) {
+            long[] w = a.inCorso(ora, Arrivi.ROMA);
+            if (w == null || Ritmo.alProssimoAvviso(a, Arrivi.per(r, a, t, ora), w, ora) > 100) continue;
+            try { t = Internet.tempoReale(75); } catch (Exception ignorata) { }
+            break;
+        }
 
-        long vicino = Long.MAX_VALUE; List<Arrivi.Arrivo> tutti = new ArrayList<>();
+        int attesa = Ritmo.MASSIMO; List<Arrivi.Arrivo> tutti = new ArrayList<>();
         for (Avviso a : attivi) {
             long[] w = a.inCorso(ora, Arrivi.ROMA);
-            if (w == null) continue;
+            if (w == null) { attesa = Ritmo.MINIMO; continue; }
             List<Arrivi.Arrivo> l = Arrivi.per(r, a, t, ora);
             for (Notifiche.Suono s : notifiche.da(a, l, w, ora)) suona(this, 100 + Math.abs((s.arrivo.corsa + s.arrivo.fermata).hashCode() % 100000), titolo(s.arrivo, ora), dettaglio(s.arrivo));
-            for (Arrivi.Arrivo v : l) if (v.quando <= w[1] + 60) { tutti.add(v); vicino = Math.min(vicino, v.quando - ora); }
+            for (Arrivi.Arrivo v : l) if (v.quando <= w[1] + 60) tutti.add(v);
+            attesa = Math.min(attesa, Ritmo.attesa(a, l, w, ora));
         }
+        if (t == null) attesa = Math.min(120, 30 * Math.max(1, errori));
+
+        // orari e non minuti: tra un controllo e l'altro i minuti sarebbero sbagliati
         tutti.sort(Comparator.comparingLong(v -> v.quando));
         StringBuilder b = new StringBuilder(problema);
         Set<String> visti = new HashSet<>(); int righe = 0;
         for (Arrivi.Arrivo v : tutti) {
             if (righe == 6 || !visti.add(v.corsa + v.fermata)) continue;
             if (b.length() > 0) b.append('\n');
-            b.append(v.nomeLinea).append(" · ").append(v.minuti(ora)).append(" min · ").append(v.fonte == Arrivi.ORARIO ? "solo da orario" : ora(v.quando)); righe++;
+            b.append(v.nomeLinea).append(" alle ").append(ora(v.quando));
+            if (v.fonte == Arrivi.ORARIO) b.append(", solo da orario"); else if (v.fermateMancanti > 0) b.append(", a ").append(v.fermateMancanti).append(v.fermateMancanti == 1 ? " fermata" : " fermate");
+            righe++;
         }
         if (righe == 0) { if (b.length() > 0) b.append('\n'); b.append("Nessun arrivo previsto in questa fascia"); }
-        getSystemService(NotificationManager.class).notify(1, fissa(righe == 0 ? "Controllo i bus" : "Prossimi arrivi", b.toString()));
-        h.postDelayed(giro, t == null ? Math.min(60, 20 * Math.max(1, errori)) * 1000L : vicino < 15 * 60 ? 40000 : 60000);
+        if (!b.toString().equals(ultimoTesto)) {
+            ultimoTesto = b.toString(); ultima = fissa(righe == 0 ? "Controllo i bus" : "Prossimi arrivi", ultimoTesto);
+            getSystemService(NotificationManager.class).notify(1, ultima);
+        }
+        aspetta(attesa);
+    }
+
+    /** Tra un controllo e l'altro il telefono può dormire; ci si affida alla sveglia solo se l'app è esclusa dal risparmio batteria. */
+    private void aspetta(int secondi) {
+        long quando = System.currentTimeMillis() / 1000 + secondi;
+        if (getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName()) && Sveglia.esatte(this)) {
+            Sveglia.metti(this, quando);
+            if (sveglio.isHeld()) sveglio.release();
+        } else {
+            Sveglia.metti(this, quando + 300);
+            sveglio.acquire((secondi + 60) * 1000L);
+            h.postDelayed(giro, secondi * 1000L);
+        }
     }
 
     static String titolo(Arrivi.Arrivo v, long ora) {

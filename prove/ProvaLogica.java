@@ -15,6 +15,26 @@ public class ProvaLogica {
     static long alle(int g, int h, int m) { return LocalDateTime.of(2026, 12, g, h, m).atZone(Arrivi.ROMA).toEpochSecond(); }
     static Arrivi.Arrivo trova(List<Arrivi.Arrivo> l, String id) { for (Arrivi.Arrivo a : l) if (a.corsa.equals(id)) return a; return null; }
 
+    /** Fascia 7:00-8:00 con un bus ogni tot minuti: tutti gli avvisi devono arrivare puntuali con meno controlli. */
+    static void simula(int ogni) {
+        Avviso a = new Avviso(); a.id = "s"; a.tratte.add(tratta("R1", 0, "S5")); a.inizio = 420; a.fine = 480;
+        long inizio = a.prossimoControllo(alle(23, 5, 0), Arrivi.ROMA), fine = alle(23, 8, 0), stime = 0; int controlli = 0, pesanti = 0, suoni = 0, peggiore = 0, bus = 0;
+        for (long q = alle(23, 7, 3); q < fine; q += ogni * 60) bus++;
+        Notifiche n = new Notifiche();
+        for (long ora = inizio; ora < fine; ) {
+            long[] w = a.inCorso(ora, Arrivi.ROMA); List<Arrivi.Arrivo> l = new ArrayList<>();
+            for (long q = alle(23, 7, 3); q < fine; q += ogni * 60) if (q >= ora) { Arrivi.Arrivo v = new Arrivi.Arrivo(); v.corsa = "B" + q; v.fermata = "S5"; v.quando = q; v.fonte = Arrivi.VISTO; l.add(v); }
+            controlli++;
+            if (ora - stime > (Ritmo.alProssimoAvviso(a, l, w, ora) <= 100 ? 75 : 180)) { pesanti++; stime = ora; }
+            for (Notifiche.Suono s : n.da(a, l, w, ora)) { suoni++; peggiore = Math.max(peggiore, (int) Math.abs(s.arrivo.quando - ora - s.soglia * 60)); }
+            ora += Ritmo.attesa(a, l, w, ora);
+        }
+        int prima = (int) ((fine - inizio) / 40);
+        System.out.printf("SIMULA bus ogni %d min, 71 min accesi: controlli %d (prima %d), scaricati %.0f MB (prima %.0f), scarto massimo avviso %d s%n", ogni, controlli, prima, controlli * .128 + pesanti * .85, prima * .978, peggiore);
+        ok("tutti gli avvisi dati, ogni " + ogni, bus * 2, suoni);
+        ok("avvisi puntuali, ogni " + ogni, true, peggiore <= 30);
+    }
+
     public static void main(String[] x) throws Exception {
         LocalDate oggi = LocalDate.of(2026, 12, 23);
         long ora = alle(23, 7, 0);
@@ -64,6 +84,7 @@ public class ProvaLogica {
         Notifiche n = new Notifiche(); long[] w = a.inCorso(ora, Arrivi.ROMA); int suoni = 0; StringBuilder s = new StringBuilder();
         for (long q = ora - 600; q < ora + 1800; q += 40) for (Notifiche.Suono k : n.da(a, l, w, q)) { suoni++; s.append(k.arrivo.corsa).append('@').append(k.soglia).append(' '); }
         ok("due avvisi per mezzo", "A410@10 A410@5 A420@10 NUOVA@10 A420@5 NUOVA@5 ", s.toString());
+        for (int ogni : new int[]{8, 20}) simula(ogni);
         System.out.println((fatte - errori) + " prove riuscite su " + fatte);
         if (errori > 0) System.exit(1);
     }
