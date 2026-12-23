@@ -18,7 +18,9 @@ function giorniTesto(g) {
   return GIORNI.filter((_, i) => g >> i & 1).map(s => g & g - 1 ? s.slice(0, 3) : s).join(', ');
 }
 const tipoLinea = id => ((stato.dati && stato.dati.linee.find(l => l.id === id)) || {}).tipo;
-const targa = (id, nome) => `<span class="targa${tipoLinea(id) === 1 ? ' metro' : ''}">${esc(nome)}</span>`;
+const METRO = {A: '#c65a00', B: '#0b5cab', C: '#00793a'};
+const colore = (id, nome) => tipoLinea(id) === 1 ? METRO[String(nome)[0]] || '#c65a00' : '';
+const targa = (id, nome) => { const c = colore(id, nome); return `<span class="targa"${c ? ` style="background:${c}"` : ''}>${esc(nome)}</span>`; };
 
 // ---------- Schermata principale ----------
 function casa() {
@@ -42,7 +44,7 @@ function disegnaCasa() {
 }
 function scheda(a) {
   const v = live && live.avvisi[a.id], n = a.nome || a.tratte.map(t => t.nomeLinea).join(' o ') + ' da ' + a.tratte[0].nomeFermata;
-  const l = !v ? '<li><span class="nota" style="grid-column:1/-1">Cerco i prossimi arrivi…</span></li>' : v.arrivi.slice(0, 4).map(riga).join('') || '<li><span class="nota" style="grid-column:1/-1">Nessun passaggio nelle prossime 3 ore</span></li>';
+  const l = !v ? '<li><span class="nota" style="grid-column:1/-1">Cerco i prossimi arrivi…</span></li>' : v.arrivi.slice(0, 6).map(riga).join('') || '<li><span class="nota" style="grid-column:1/-1">Nessun passaggio nelle prossime 3 ore</span></li>';
   return `<section class="avviso${a.attivo ? '' : ' spento'}"><div class="testa"><div><h2>${esc(n)}</h2><p class="nota">${a.attivo ? 'Avvisa' : 'Avviso spento,'} ${giorniTesto(a.giorni)}, ${hm(a.inizio)}–${hm(a.fine)}</p></div>
   <button class="leva" role="switch" aria-checked="${a.attivo}" aria-label="Avviso attivo" data-leva="${esc(a.id)}"><i></i></button></div>
   <ul class="arrivi">${l}</ul><div class="azioni"><button data-mappa="${esc(a.id)}">Vedi sulla mappa</button><button data-modifica="${esc(a.id)}">Modifica</button></div></section>`;
@@ -73,10 +75,10 @@ function apriMappa(id) {
 }
 function disegnaMappa(centra) {
   const v = live && live.avvisi[idMappa]; if (!v) return;
-  strati.clearLayers(); const punti = [];
+  strati.clearLayers(); const punti = [], a = stato.avvisi.find(x => x.id === idMappa);
   v.tratte.forEach((t, i) => {
-    const p = t.percorso.map(x => [x[0], x[1]]);
-    L.polyline(p, {color: i % 2 ? '#c65a00' : '#7a1522', weight: 5, opacity: .7}).addTo(strati);
+    const p = t.percorso.map(x => [x[0], x[1]]), q = a && a.tratte[i], c = q && colore(q.linea, q.nomeLinea) || (i % 2 ? '#c65a00' : '#7a1522');
+    L.polyline(p, {color: c, weight: 5, opacity: .7}).addTo(strati);
     t.percorso.forEach(x => L.circleMarker([x[0], x[1]], {radius: 4, color: '#7a1522', weight: 2, fillColor: '#fff', fillOpacity: 1}).bindPopup(esc(x[2])).addTo(strati));
     if (t.lat) { L.circleMarker([t.lat, t.lon], {radius: 10, color: '#fff', weight: 3, fillColor: '#7a1522', fillOpacity: 1}).bindPopup(`<b>${esc(t.nome)}</b> ${esc(t.fermata)}`).addTo(strati); punti.push([t.lat, t.lon]); }
   });

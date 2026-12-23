@@ -95,7 +95,7 @@ public class ServizioAvvisi extends Service {
         StringBuilder b = new StringBuilder(problema);
         Set<String> visti = new HashSet<>(); int righe = 0;
         for (Arrivi.Arrivo v : tutti) {
-            if (righe == 4 || !visti.add(v.corsa + v.fermata)) continue;
+            if (righe == 6 || !visti.add(v.corsa + v.fermata)) continue;
             if (b.length() > 0) b.append('\n');
             b.append(v.nomeLinea).append(" · ").append(v.minuti(ora)).append(" min · ").append(v.fonte == Arrivi.ORARIO ? "solo da orario" : ora(v.quando)); righe++;
         }
