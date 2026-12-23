@@ -7,7 +7,7 @@ header{display:flex;align-items:center;gap:4px;min-height:60px;padding:0 8px 0 1
 header h1{flex:1;margin:0;font:500 21px/1.2 "Roboto Condensed",sans-serif-condensed,Roboto,sans-serif}
 #torna{margin-left:-10px}
 .tondo{width:48px;height:48px;padding:12px;border:0;background:none;color:inherit}
-svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+button svg,svg.bus{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 main{flex:1;overflow:auto;padding:0 16px 104px}
 #mappa{flex:1}
 button{font:inherit;color:inherit;cursor:pointer}
