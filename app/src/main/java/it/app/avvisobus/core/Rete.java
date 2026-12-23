@@ -73,7 +73,8 @@ public class Rete {
                         trovate.add(q);
                         Linea l = new Linea();
                         l.id = id; l.nome = nome.isEmpty() ? id : nome; l.tipo = tipo;
-                        if (tipo == 1 && l.nome.matches("ME[A-Z0-9]+")) l.nome = l.nome.substring(2);      // MEA -> A l.descrizione = c.get("route_long_name");
+                        if (tipo == 1 && l.nome.matches("ME[A-Z0-9]+")) l.nome = l.nome.substring(2);   // MEA diventa A
+                        l.descrizione = c.get("route_long_name");
                         r.linee.put(id, l);
                         break;
                     }
