@@ -1,0 +1,161 @@
+package it.app.avvisobus;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.*;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.net.*;
+import android.os.*;
+import android.provider.Settings;
+import android.webkit.*;
+import it.app.avvisobus.core.*;
+import org.json.*;
+import java.io.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.net.UnknownHostException;
+
+/** Le schermate sono in assets/index.html; qui c'è il ponte con il telefono. */
+public class MainActivity extends Activity {
+    private static final String CASA = "https://appassets.androidplatform.net/";
+    private WebView web;
+    private final ExecutorService lavori = Executors.newSingleThreadExecutor();
+    private static volatile boolean scaricoInCorso = false;
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        ServizioAvvisi.canali(this);
+        web = new WebView(this);
+        web.getSettings().setJavaScriptEnabled(true);
+        web.getSettings().setAllowFileAccess(false);
+        web.getSettings().setAllowContentAccess(false);
+        web.getSettings().setUserAgentString(Internet.AGENTE);
+        web.setWebChromeClient(new WebChromeClient());
+        web.setWebViewClient(new WebViewClient() {
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest q) {
+                String u = q.getUrl().toString();
+                if (!u.startsWith(CASA)) return null;
+                String nome = q.getUrl().getLastPathSegment();
+                String tipo = nome == null ? "" : nome.endsWith(".html") ? "text/html" : nome.endsWith(".js") ? "text/javascript" : nome.endsWith(".css") ? "text/css" : "";
+                try { return new WebResourceResponse(tipo, "UTF-8", getAssets().open(String.valueOf(nome))); }
+                catch (IOException e) { return new WebResourceResponse("text/plain", "UTF-8", 404, "Assente", null, new ByteArrayInputStream(new byte[0])); }
+            }
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest q) {
+                if (q.getUrl().toString().startsWith(CASA)) return false;
+                try { startActivity(new Intent(Intent.ACTION_VIEW, q.getUrl())); } catch (ActivityNotFoundException ignorata) { }
+                return true;
+            }
+        });
+        web.addJavascriptInterface(new Ponte(), "Telefono");
+        setContentView(web);
+        web.loadUrl(CASA + "index.html");
+    }
+
+    @Override protected void onResume() { super.onResume(); web.onResume(); js("tornato()"); lavori.execute(() -> Sveglia.programma(this)); }
+    @Override protected void onPause() { web.onPause(); super.onPause(); }
+    @Override protected void onDestroy() { lavori.shutdown(); web.destroy(); super.onDestroy(); }
+    @Override public void onRequestPermissionsResult(int c, String[] p, int[] g) { js("tornato()"); }
+    @SuppressWarnings("deprecation")
+    @Override public void onBackPressed() { web.evaluateJavascript("indietro()", r -> { if (!"true".equals(r)) finish(); }); }
+
+    private void js(String s) { runOnUiThread(() -> { if (!isDestroyed()) web.evaluateJavascript("typeof tornato==='function'&&" + s, null); }); }
+
+    private boolean notificheOk() { return getSystemService(NotificationManager.class).areNotificationsEnabled(); }
+    private boolean batteriaOk() { return getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName()); }
+
+    private void vai(Intent i) { runOnUiThread(() -> { try { startActivity(i); } catch (Exception e) { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } }); }
+
+    /** Metodi chiamati dalla pagina. */
+    private class Ponte {
+        @JavascriptInterface public String stato() {
+            try {
+                JSONObject o = new JSONObject();
+                Rete r = Archivio.rete(MainActivity.this);
+                if (r != null) {
+                    JSONArray l = new JSONArray();
+                    for (Rete.Linea x : r.linee.values()) l.put(new JSONObject().put("id", x.id).put("nome", x.nome).put("tipo", x.tipo));
+                    o.put("dati", new JSONObject().put("creato", r.creato).put("finoA", r.ultimoGiorno()).put("linee", l).put("nonTrovate", new JSONArray(r.nonTrovate)));
+                }
+                JSONArray a = new JSONArray();
+                for (Avviso x : Archivio.avvisi(MainActivity.this)) a.put(x.json());
+                ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+                return o.put("avvisi", a).put("linee", Archivio.linee(MainActivity.this)).put("notifiche", notificheOk()).put("batteria", batteriaOk())
+                        .put("sveglie", Sveglia.esatte(MainActivity.this)).put("scarico", scaricoInCorso).put("wifi", cm.getActiveNetwork() != null && !cm.isActiveNetworkMetered()).toString();
+            } catch (JSONException e) { return "{\"avvisi\":[]}"; }
+        }
+
+        @JavascriptInterface public String direzioni(String linea) {
+            try {
+                JSONArray o = new JSONArray(); Rete r = Archivio.rete(MainActivity.this);
+                if (r != null) for (Rete.Direzione d : r.direzioni(linea)) {
+                    JSONArray f = new JSONArray();
+                    for (Rete.Fermata x : d.fermate) f.put(new JSONObject().put("id", x.id).put("nome", x.nome).put("codice", x.codice));
+                    o.put(new JSONObject().put("dir", d.dir).put("verso", d.verso).put("fermate", f));
+                }
+                return o.toString();
+            } catch (JSONException e) { return "[]"; }
+        }
+
+        @JavascriptInterface public void salva(String j) {
+            try {
+                Avviso a = Avviso.da(new JSONObject(j));
+                if (a.id.isEmpty()) a.id = UUID.randomUUID().toString();
+                Archivio.metti(MainActivity.this, a);
+                Sveglia.programma(MainActivity.this);
+            } catch (JSONException e) { js("avvisa('Avviso non salvato')"); }
+        }
+        @JavascriptInterface public void elimina(String id) { Archivio.togli(MainActivity.this, id); Sveglia.programma(MainActivity.this); }
+        @JavascriptInterface public void accendi(String id, boolean si) {
+            Avviso a = Archivio.avviso(MainActivity.this, id);
+            if (a == null) return;
+            a.attivo = si; a.saltaData = ""; Archivio.metti(MainActivity.this, a); Sveglia.programma(MainActivity.this);
+        }
+
+        @JavascriptInterface public void scarica(String testo) {
+            List<String> l = new ArrayList<>();
+            for (String s : testo.split("[,;\\n]+")) if (!s.trim().isEmpty() && !l.contains(s.trim())) l.add(s.trim());
+            if (l.isEmpty() || scaricoInCorso) return;
+            scaricoInCorso = true;
+            lavori.execute(() -> {
+                String esito = "null";
+                try {
+                    Rete r = Internet.orari(getCacheDir(), l, (p, t) -> js("avanzamento(" + p + "," + JSONObject.quote(t) + ")"));
+                    Archivio.nuovaRete(MainActivity.this, r);
+                    Archivio.linee(MainActivity.this, String.join(", ", l));
+                } catch (Exception | OutOfMemoryError e) { esito = JSONObject.quote(e instanceof UnknownHostException ? "Internet non disponibile" : String.valueOf(e.getMessage())); }
+                scaricoInCorso = false;
+                js("scaricato(" + esito + ")");
+            });
+        }
+
+        /** Arrivi per tutti gli avvisi, più i dati per la mappa. */
+        @JavascriptInterface public void arrivi() {
+            lavori.execute(() -> {
+                try {
+                    Rete r = Archivio.rete(MainActivity.this);
+                    if (r == null) return;
+                    TempoReale t = null; String errore = "";
+                    try { t = Internet.tempoReale(); } catch (Exception e) { errore = "Tempo reale non raggiungibile: vedi solo gli orari previsti"; }
+                    long ora = System.currentTimeMillis() / 1000;
+                    if (t != null && ora - t.ora > 600) { errore = "Dati in tempo reale fermi dalle " + ServizioAvvisi.ora(t.ora); t = null; }
+                    js("arrivati(" + Vista.tutto(r, Archivio.avvisi(MainActivity.this), t, ora, errore) + ")");
+                } catch (Exception e) { js("avvisa(" + JSONObject.quote("Errore: " + e) + ")"); }
+            });
+        }
+
+        @JavascriptInterface public void prova() {
+            ServizioAvvisi.suona(MainActivity.this, 99, "Prova: 64 arriva tra 5 min", "Se vedi e senti questo avviso, le notifiche funzionano");
+        }
+        @JavascriptInterface public void permesso(String quale) {
+            if (quale.equals("notifiche")) {
+                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && !getPreferences(MODE_PRIVATE).getBoolean("chiesto", false)) {
+                    getPreferences(MODE_PRIVATE).edit().putBoolean("chiesto", true).apply();
+                    runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1));
+                } else vai(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+            } else if (quale.equals("sveglie") && Build.VERSION.SDK_INT >= 31) vai(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + getPackageName())));
+            else vai(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));
+        }
+    }
+}

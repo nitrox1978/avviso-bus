@@ -1,0 +1,26 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'it.app.avvisobus'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'it.app.avvisobus'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    // Chiave di prova fissa: così ogni nuova versione si installa sopra la precedente
+    signingConfigs {
+        debug {
+            storeFile file('prova.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
