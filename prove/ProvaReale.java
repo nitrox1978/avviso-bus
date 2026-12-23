@@ -14,6 +14,19 @@ public class ProvaReale {
         TempoReale t = new TempoReale();
         t.leggi(Files.readAllBytes(Paths.get(x[0], "previsioni.pb"))); t.leggi(Files.readAllBytes(Paths.get(x[0], "mezzi.pb")));
         System.out.printf("Tempo reale di %d s fa: %d previsioni, %d mezzi%n", ora - t.ora, t.aggiornamenti.size(), t.mezzi.size());
+        if (x[1].equals("*")) {                    // elenco di tutta la rete
+            for (Rete.Linea l : r.linee.values()) {
+                int note = 0, mezzi = 0;
+                for (TempoReale.Aggiornamento a : t.aggiornamenti) if (r.corse.containsKey(a.corsa) && r.corse.get(a.corsa).percorso.linea.equals(l.id)) note++;
+                for (TempoReale.Mezzo m : t.mezzi) if (r.corse.containsKey(m.corsa) && r.corse.get(m.corsa).percorso.linea.equals(l.id)) mezzi++;
+                for (Rete.Direzione d : r.direzioni(l.id)) {
+                    StringBuilder b = new StringBuilder();
+                    for (Rete.Fermata q : d.fermate) b.append(q.nome).append(" (").append(q.codice).append("); ");
+                    System.out.println("RETE|" + l.nome + "|" + note + "|" + mezzi + "|" + d.dir + "|" + d.verso + "|" + b);
+                }
+            }
+            return;
+        }
         int vistiTot = 0;
         for (Rete.Linea l : r.linee.values()) {
             int note = 0, ignote = 0, mezzi = 0;

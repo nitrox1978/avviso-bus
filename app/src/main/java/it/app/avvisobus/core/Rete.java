@@ -69,10 +69,11 @@ public class Rete {
                 while (c.avanti()) {
                     String id = c.get("route_id"), nome = c.get("route_short_name");
                     int tipo = intero(c.get("route_type"), 3);
-                    for (String q : richieste) if (corrisponde(q, nome, id, tipo)) {
+                    for (String q : richieste) if (q.equals("*") || corrisponde(q, nome, id, tipo)) {
                         trovate.add(q);
                         Linea l = new Linea();
-                        l.id = id; l.nome = nome.isEmpty() ? id : nome; l.tipo = tipo; l.descrizione = c.get("route_long_name");
+                        l.id = id; l.nome = nome.isEmpty() ? id : nome; l.tipo = tipo;
+                        if (tipo == 1 && l.nome.matches("ME[A-Z0-9]+")) l.nome = l.nome.substring(2);      // MEA -> A l.descrizione = c.get("route_long_name");
                         r.linee.put(id, l);
                         break;
                     }
