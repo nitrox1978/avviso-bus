@@ -20,7 +20,8 @@ import java.net.UnknownHostException;
 public class MainActivity extends Activity {
     private static final String CASA = "https://appassets.androidplatform.net/";
     private WebView web;
-    private final ExecutorService lavori = Executors.newSingleThreadExecutor();
+    static volatile boolean visibile = false;
+    private final ExecutorService lavori = Executors.newSingleThreadExecutor(), luogo = Executors.newSingleThreadExecutor();
     private static volatile boolean scaricoInCorso = false;
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -53,9 +54,9 @@ public class MainActivity extends Activity {
         web.loadUrl(CASA + "index.html");
     }
 
-    @Override protected void onResume() { super.onResume(); web.onResume(); web.resumeTimers(); js("tornato()"); lavori.execute(() -> Sveglia.programma(this)); }
-    @Override protected void onPause() { web.evaluateJavascript("typeof inPausa==='function'&&inPausa()", null); web.onPause(); web.pauseTimers(); super.onPause(); }
-    @Override protected void onDestroy() { lavori.shutdown(); web.destroy(); super.onDestroy(); }
+    @Override protected void onResume() { super.onResume(); visibile = true; web.onResume(); web.resumeTimers(); js("tornato()"); lavori.execute(() -> Sveglia.programma(this)); }
+    @Override protected void onPause() { visibile = false; web.evaluateJavascript("typeof inPausa==='function'&&inPausa()", null); web.onPause(); web.pauseTimers(); super.onPause(); }
+    @Override protected void onDestroy() { lavori.shutdown(); luogo.shutdown(); web.destroy(); super.onDestroy(); }
     @Override public void onRequestPermissionsResult(int c, String[] p, int[] g) { js("tornato()"); }
     @SuppressWarnings("deprecation")
     @Override public void onBackPressed() { web.evaluateJavascript("indietro()", r -> { if (!"true".equals(r)) finish(); }); }
@@ -67,6 +68,16 @@ public class MainActivity extends Activity {
     private boolean batteriaOk() { return getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName()); }
 
     private void vai(Intent i) { runOnUiThread(() -> { try { startActivity(i); } catch (Exception e) { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } }); }
+
+    /** Dopo un rifiuto definitivo Android non mostra più la domanda: si aprono le impostazioni dell'app. */
+    private void chiediPosizione(String... p) {
+        runOnUiThread(() -> {
+            SharedPreferences s = getPreferences(MODE_PRIVATE);
+            if (s.getBoolean(p[0], false) && !shouldShowRequestPermissionRationale(p[0])) { vai(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); return; }
+            s.edit().putBoolean(p[0], true).apply();
+            requestPermissions(p, 2);
+        });
+    }
 
     /** Metodi chiamati dalla pagina. */
     private class Ponte {
@@ -83,7 +94,7 @@ public class MainActivity extends Activity {
                 for (Avviso x : Archivio.avvisi(MainActivity.this)) a.put(x.json());
                 ConnectivityManager cm = getSystemService(ConnectivityManager.class);
                 return o.put("versione", versione()).put("avvisi", a).put("linee", Archivio.linee(MainActivity.this)).put("notifiche", notificheOk()).put("batteria", batteriaOk())
-                        .put("sveglie", Sveglia.esatte(MainActivity.this)).put("scarico", scaricoInCorso).put("wifi", cm.getActiveNetwork() != null && !cm.isActiveNetworkMetered()).toString();
+                        .put("sveglie", Sveglia.esatte(MainActivity.this)).put("posizione", Posizioni.permesso(MainActivity.this)).put("gps", Posizioni.accesa(MainActivity.this)).put("scarico", scaricoInCorso).put("wifi", cm.getActiveNetwork() != null && !cm.isActiveNetworkMetered()).toString();
             } catch (JSONException e) { return "{\"avvisi\":[]}"; }
         }
 
@@ -133,7 +144,25 @@ public class MainActivity extends Activity {
 
         /** Arrivi per tutti gli avvisi, più i dati per la mappa. */
         @JavascriptInterface public void arrivi() {
-            lavori.execute(() -> {
+            calcola();
+            // la posizione può richiedere qualche secondo: intanto si mostra il risultato con l'ultima conosciuta
+            if (Vicino.serve(Archivio.avvisi(MainActivity.this)) && Posizioni.vecchia(50)) luogo.execute(() -> {
+                Posizione prima = Posizioni.ultima();
+                if (Posizioni.leggi(MainActivity.this, 50) != prima) calcola();
+                else js("cercato()");
+            });
+        }
+
+        /** Solo il puntino azzurro sulla mappa. */
+        @JavascriptInterface public void doveSono() {
+            luogo.execute(() -> {
+                Posizione p = Posizioni.leggi(MainActivity.this, 8);
+                try { js("iosono(" + (p == null || System.currentTimeMillis() / 1000 - p.quando > Vicino.SCADUTA ? "null" : Vista.io(p)) + ")"); } catch (JSONException ignorata) { }
+            });
+        }
+
+        private void calcola() {
+            if (!lavori.isShutdown()) lavori.execute(() -> {
                 try {
                     Rete r = Archivio.rete(MainActivity.this);
                     if (r == null) return;
@@ -141,7 +170,10 @@ public class MainActivity extends Activity {
                     try { t = Internet.tempoReale(90); } catch (Exception e) { errore = "Tempo reale non raggiungibile: vedi solo gli orari previsti"; }
                     long ora = System.currentTimeMillis() / 1000;
                     if (t != null && ora - t.ora > 600) { errore = "Dati in tempo reale fermi dalle " + ServizioAvvisi.ora(t.ora); t = null; }
-                    js("arrivati(" + Vista.tutto(r, Archivio.avvisi(MainActivity.this), t, ora, errore) + ")");
+                    Posizione io = Posizioni.ultima();
+                    List<Avviso> risolti = new ArrayList<>();
+                    for (Avviso a : Archivio.avvisi(MainActivity.this)) risolti.add(Posizioni.vicino.risolvi(r, a, io, ora));
+                    js("arrivati(" + Vista.tutto(r, risolti, t, ora, errore, io, Posizioni.veloce()) + ")");
                 } catch (Exception e) { js("avvisa(" + JSONObject.quote("Errore: " + e) + ")"); }
             });
         }
@@ -155,7 +187,10 @@ public class MainActivity extends Activity {
                     getPreferences(MODE_PRIVATE).edit().putBoolean("chiesto", true).apply();
                     runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1));
                 } else vai(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
-            } else if (quale.equals("sveglie") && Build.VERSION.SDK_INT >= 31) vai(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + getPackageName())));
+            } else if (quale.equals("gps")) vai(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+            else if (quale.equals("posizione")) chiediPosizione(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION);
+            else if (quale.equals("sempre") && Build.VERSION.SDK_INT >= 29) chiediPosizione(Manifest.permission.ACCESS_BACKGROUND_LOCATION);
+            else if (quale.equals("sveglie") && Build.VERSION.SDK_INT >= 31) vai(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + getPackageName())));
             else vai(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName())));
         }
     }

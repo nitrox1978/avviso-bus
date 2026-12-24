@@ -15,6 +15,45 @@ public class ProvaLogica {
     static long alle(int g, int h, int m) { return LocalDateTime.of(2026, 12, g, h, m).atZone(Arrivi.ROMA).toEpochSecond(); }
     static Arrivi.Arrivo trova(List<Arrivi.Arrivo> l, String id) { for (Arrivi.Arrivo a : l) if (a.corsa.equals(id)) return a; return null; }
 
+    static Posizione qui(double fermata, long quando) { return new Posizione(41.85 + fermata * .004, 12.56 + fermata * .003, 15, -1, quando); }
+    static String scelta(Vicino v, Rete r, Avviso a, Posizione p, long ora) {
+        StringBuilder b = new StringBuilder();
+        for (Avviso.Tratta x : v.risolvi(r, a, p, ora).tratte) b.append(x.dir).append(':').append(x.fermata.isEmpty() ? x.nota : x.fermata).append(' ');
+        return b.toString().trim();
+    }
+
+    /** Fermate S1..S8 in fila, distanti circa 500 m. */
+    static void posizione(Rete r, TempoReale t, long ora) {
+        Vicino v = new Vicino(); Avviso a = new Avviso(); a.id = "p"; a.tratte.add(tratta("R1", 0, "*"));
+        ok("più vicina", "0:S5", scelta(v, r, a, qui(5.1, ora), ora));
+        ok("poco più vicina l'altra: resta", "0:S5", scelta(v, r, a, qui(5.54, ora), ora));
+        ok("nettamente più vicina: cambia", "0:S6", scelta(v, r, a, qui(5.7, ora), ora));
+        ok("a fine corsa non si sale", "0:S7", scelta(v, r, a, qui(8, ora), ora));
+        ok("lontano", "0:nessuna fermata entro 1 km", scelta(v, r, a, qui(20, ora), ora));
+        ok("senza posizione", "0:posizione non disponibile", scelta(v, r, a, null, ora));
+        ok("posizione scaduta", "0:posizione non disponibile", scelta(v, r, a, qui(5, ora - 3600), ora));
+        Avviso.Tratta x = v.risolvi(r, a, qui(5, ora - 600), ora).tratte.get(0);
+        ok("posizione vecchia ma usata", "S5 posizione delle 06:50", x.fermata + " " + x.nota);
+        a.tratte.clear(); a.tratte.add(tratta("R1", -1, "*"));
+        ok("entrambe le direzioni", "0:S1 1:S2", scelta(v, r, a, qui(1, ora), ora));
+        a.tratte.add(tratta("R1", 0, "S5"));
+        Avviso k = v.risolvi(r, a, qui(5, ora), ora);
+        List<Arrivi.Arrivo> l = Arrivi.per(r, k, t, ora); int n = 0; for (Arrivi.Arrivo q : l) if (q.corsa.equals("A410")) n++;
+        ok("stessa fermata scelta due volte: un solo arrivo", 1, n);
+        ok("l'avviso originale non cambia", "*", a.tratte.get(0).fermata);
+
+        Movimento m = new Movimento();
+        for (int s = 0; s <= 180; s += 60) m.aggiungi(qui(5 + s * 1.4 / 510, ora + s));
+        ok("a piedi: non sospende", false, m.veloce(ora + 180));
+        for (int s = 60; s <= 240; s += 60) m.aggiungi(qui(5.5 + s * 7 / 510.0, ora + 180 + s));
+        ok("sul bus: sospende", true, m.veloce(ora + 420));
+        m.aggiungi(qui(8.9, ora + 450)); ok("semaforo breve: resta sospeso", true, m.veloce(ora + 450));
+        m.aggiungi(qui(8.9, ora + 495)); m.aggiungi(qui(8.92, ora + 540));
+        ok("sceso: riprende", false, m.veloce(ora + 540));
+        m.aggiungi(qui(20, ora + 1140)); ok("uscito dalla metro dopo un buco: avvisa subito", false, m.veloce(ora + 1140));
+        m = new Movimento(); m.aggiungi(new Posizione(41.9, 12.5, 15, 9, ora)); ok("velocità del GPS", true, m.veloce(ora));
+    }
+
     /** Fascia 7:00-8:00 con un bus ogni tot minuti: tutti gli avvisi devono arrivare puntuali con meno controlli. */
     static void simula(int ogni) {
         Avviso a = new Avviso(); a.id = "s"; a.tratte.add(tratta("R1", 0, "S5")); a.inizio = 420; a.fine = 480;
@@ -84,6 +123,7 @@ public class ProvaLogica {
         Notifiche n = new Notifiche(); long[] w = a.inCorso(ora, Arrivi.ROMA); int suoni = 0; StringBuilder s = new StringBuilder();
         for (long q = ora - 600; q < ora + 1800; q += 40) for (Notifiche.Suono k : n.da(a, l, w, q)) { suoni++; s.append(k.arrivo.corsa).append('@').append(k.soglia).append(' '); }
         ok("due avvisi per mezzo", "A410@10 A410@5 A420@10 NUOVA@10 A420@5 NUOVA@5 ", s.toString());
+        posizione(r, t, ora);
         for (int ogni : new int[]{8, 20}) simula(ogni);
         System.out.println((fatte - errori) + " prove riuscite su " + fatte);
         if (errori > 0) System.exit(1);

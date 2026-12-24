@@ -3,7 +3,7 @@
 App Android che avvisa quando il bus sta per arrivare alla fermata, nei giorni e nella fascia oraria scelti.
 
 - Usa i dati aperti di Roma Servizi per la Mobilità (orari, previsioni, posizione dei mezzi).
-- Linee, fermate e avvisi restano solo sul telefono.
+- Linee, fermate, avvisi e posizione restano solo sul telefono.
 - L'APK viene compilato da GitHub Actions e pubblicato tra le release.
 - `prove/` contiene le prove della logica su una rete inventata e il controllo sui dati veri.
 

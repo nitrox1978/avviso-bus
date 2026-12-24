@@ -69,3 +69,5 @@ dialog .icona{width:88px;height:88px;stroke:none}
 dialog h2{margin:14px 0 0;font:500 24px/1.2 "Roboto Condensed",sans-serif-condensed,Roboto,sans-serif}
 dialog p{margin:4px 0 0;color:var(--grigio)}
 dialog .autore{margin-top:14px;color:var(--inchiostro);font-weight:500}
+.io{border-radius:50%;background:#1e9bff;border:3px solid #fff;box-shadow:0 0 0 1px #0a5ea8,0 1px 5px #0008}
+#centrami{position:fixed;right:16px;bottom:40px;z-index:1000;border-radius:50%;background:#fff;color:#0a5ea8;box-shadow:0 1px 6px #0006}

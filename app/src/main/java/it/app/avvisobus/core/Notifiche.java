@@ -18,7 +18,7 @@ public class Notifiche {
             long manca = v.quando - ora;
             for (int i = 0; i < s.size(); i++) {
                 if (manca > s.get(i) * 60L + 20) continue;
-                String k = a.id + "|" + finestra[0] + "|" + v.corsa + "|" + v.fermata + "|";
+                String k = a.id + "|" + finestra[0] + "|" + v.corsa + "|" + (v.vicina ? Vicino.QUI : v.fermata) + "|";
                 if (!date.contains(k + s.get(i))) { Suono x = new Suono(); x.arrivo = v; x.soglia = s.get(i); l.add(x); }
                 for (int j = i; j < s.size(); j++) date.add(k + s.get(j));
                 break;

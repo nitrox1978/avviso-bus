@@ -61,10 +61,18 @@ public class ServizioAvvisi extends Service {
     @Override public int onStartCommand(Intent i, int f, int id) {
         sveglio.acquire(60000);
         Notification n = ultima != null ? ultima : fissa("Controllo i bus", "Cerco i prossimi arrivi…");
-        if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE); else startForeground(1, n);
+        mostra(n);
         boolean basta = i != null && BASTA.equals(i.getAction());
         h.post(() -> { if (basta) bastaPerOggi(); h.removeCallbacks(giro); giro.run(); });
         return START_STICKY;
+    }
+
+    private void mostra(Notification n) {
+        int base = Build.VERSION.SDK_INT >= 34 ? ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE : 0;
+        if (Build.VERSION.SDK_INT < 29) { startForeground(1, n); return; }
+        boolean luogo = Posizioni.permesso(this).equals("sempre") && Vicino.serve(Archivio.avvisi(this));
+        try { startForeground(1, n, luogo ? base | ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION : base); }
+        catch (SecurityException e) { startForeground(1, n, base); }
     }
 
     private void bastaPerOggi() {
@@ -78,7 +86,14 @@ public class ServizioAvvisi extends Service {
         for (Avviso a : Archivio.avvisi(this)) if (a.inCorso(ora, Arrivi.ROMA) != null) attivi.add(a);
         Rete r = Archivio.rete(this);
         if (attivi.isEmpty() || r == null) { fermati(); return; }
-        sveglio.acquire(60000);
+        sveglio.acquire(100000);
+        // "Posizione attuale": si rilegge ogni due minuti, più spesso mentre si è in viaggio per capire quando si scende
+        boolean seguo = Vicino.serve(attivi), veloce = false;
+        if (seguo) {
+            Posizione io = Posizioni.leggi(this, Posizioni.veloce() ? 35 : 110);
+            veloce = Posizioni.veloce();
+            for (int i = 0; i < attivi.size(); i++) attivi.set(i, Posizioni.vicino.risolvi(r, attivi.get(i), io, ora));
+        }
         TempoReale t = null; String problema = "";
         try { t = Internet.tempoReale(180); errori = 0; }
         catch (Exception e) { errori++; problema = "Dati in tempo reale non raggiungibili"; }
@@ -97,11 +112,19 @@ public class ServizioAvvisi extends Service {
             long[] w = a.inCorso(ora, Arrivi.ROMA);
             if (w == null) { attesa = Ritmo.MINIMO; continue; }
             List<Arrivi.Arrivo> l = Arrivi.per(r, a, t, ora);
-            for (Notifiche.Suono s : notifiche.da(a, l, w, ora)) suona(this, 100 + Math.abs((s.arrivo.corsa + s.arrivo.fermata).hashCode() % 100000), titolo(s.arrivo, ora), dettaglio(s.arrivo));
+            List<Arrivi.Arrivo> utili = new ArrayList<>(l);
+            if (veloce) utili.removeIf(v -> v.vicina);                                  // già su un mezzo
+            for (Notifiche.Suono s : notifiche.da(a, utili, w, ora)) suona(this, 100 + Math.abs((s.arrivo.corsa + s.arrivo.fermata).hashCode() % 100000), titolo(s.arrivo, ora), dettaglio(s.arrivo));
             for (Arrivi.Arrivo v : l) if (v.quando <= w[1] + 60) tutti.add(v);
             attesa = Math.min(attesa, Ritmo.attesa(a, l, w, ora));
         }
+        if (seguo) attesa = Math.min(attesa, veloce ? 45 : 150);
         if (t == null) attesa = Math.min(120, 30 * Math.max(1, errori));
+        if (veloce) problema += (problema.isEmpty() ? "" : "\n") + "Sei in viaggio: avvisi sulla posizione in pausa";
+        else for (Avviso a : attivi) for (Avviso.Tratta x : a.tratte) if (!x.nota.isEmpty()) {
+            String n = x.nomeLinea + ": " + x.nota;
+            if (!problema.contains(n)) problema += (problema.isEmpty() ? "" : "\n") + n;
+        }
 
         // orari e non minuti: tra un controllo e l'altro i minuti sarebbero sbagliati
         tutti.sort(Comparator.comparingLong(v -> v.quando));
@@ -111,6 +134,7 @@ public class ServizioAvvisi extends Service {
             if (righe == 6 || !visti.add(v.corsa + v.fermata)) continue;
             if (b.length() > 0) b.append('\n');
             b.append(v.nomeLinea).append(" alle ").append(ora(v.quando));
+            if (v.vicina) b.append(", ").append(v.nomeFermata);
             if (v.fonte == Arrivi.ORARIO) b.append(", solo da orario"); else if (v.fermateMancanti > 0) b.append(", a ").append(v.fermateMancanti).append(v.fermateMancanti == 1 ? " fermata" : " fermate");
             righe++;
         }
@@ -140,7 +164,8 @@ public class ServizioAvvisi extends Service {
         return v.nomeLinea + (v.capolinea ? " parte " : " arriva ") + (m < 1 ? "adesso" : "tra " + m + " min");
     }
     static String dettaglio(Arrivi.Arrivo v) {
-        String s = v.nomeFermata + ", alle " + ora(v.quando) + " verso " + v.verso;
+        String s = v.vicina ? "Vai a " + v.nomeFermata + ", a " + v.metri + " m da te. Alle " + ora(v.quando) + " verso " + v.verso
+                : v.nomeFermata + ", alle " + ora(v.quando) + " verso " + v.verso;
         if (v.fonte == Arrivi.VISTO) {
             if (v.capolinea && v.fermateMancanti == 0) s += ". È già al capolinea";
             else if (v.fermateMancanti > 0) s += ". Mancano " + v.fermateMancanti + (v.fermateMancanti == 1 ? " fermata" : " fermate");

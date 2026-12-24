@@ -6,7 +6,10 @@ import java.util.*;
 
 /** Un avviso: una o più linee (ognuna con la sua fermata), giorni, fascia oraria e anticipo. */
 public class Avviso {
-    public static class Tratta { public String linea = "", nomeLinea = "", verso = "", fermata = "", nomeFermata = ""; public int dir; }
+    public static class Tratta { public String linea = "", nomeLinea = "", verso = "", fermata = "", nomeFermata = ""; public int dir;
+        /** Solo in memoria, per le voci "Posizione attuale" (vedi Vicino). */
+        public boolean vicina; public int metri = -1; public String nota = "";
+    }
 
     public String id = "", nome = "", saltaData = "";
     public List<Tratta> tratte = new ArrayList<>();
@@ -15,6 +18,13 @@ public class Avviso {
     public int inizio = 420, fine = 480;           // minuti dalla mezzanotte
     public List<Integer> soglie = new ArrayList<>(Arrays.asList(10, 5));
     public boolean attivo = true;
+
+    public Avviso copia() {
+        Avviso a = new Avviso();
+        a.id = id; a.nome = nome; a.saltaData = saltaData; a.tratte = new ArrayList<>(tratte); a.giorni = giorni;
+        a.inizio = inizio; a.fine = fine; a.soglie = new ArrayList<>(soglie); a.attivo = attivo;
+        return a;
+    }
 
     public int sogliaMassima() { int m = 1; for (int s : soglie) m = Math.max(m, s); return m; }
 

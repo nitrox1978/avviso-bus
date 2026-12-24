@@ -13,12 +13,12 @@ public class Arrivi {
 
     public static class Arrivo {
         public String corsa = "", linea = "", nomeLinea = "", verso = "", fermata = "", nomeFermata = "", mezzo = "";
-        public long quando, vistoAlle; public int fonte, fermateMancanti = -1; public double lat, lon; public boolean capolinea;
+        public long quando, vistoAlle; public int fonte, fermateMancanti = -1; public double lat, lon; public boolean capolinea, vicina; public int metri = -1;
         public int minuti(long ora) { return (int) Math.max(0, Math.floorDiv(quando - ora, 60)); }
         public JSONObject json(long ora) throws JSONException {
             return new JSONObject().put("corsa", corsa).put("linea", linea).put("nomeLinea", nomeLinea).put("verso", verso).put("fermata", fermata)
                     .put("nomeFermata", nomeFermata).put("mezzo", mezzo).put("quando", quando).put("minuti", minuti(ora)).put("vistoAlle", vistoAlle)
-                    .put("fonte", fonte).put("mancanti", fermateMancanti).put("lat", lat).put("lon", lon).put("capolinea", capolinea);
+                    .put("fonte", fonte).put("mancanti", fermateMancanti).put("lat", lat).put("lon", lon).put("capolinea", capolinea).put("vicina", vicina).put("metri", metri);
         }
     }
 
@@ -26,7 +26,8 @@ public class Arrivi {
 
     public static List<Arrivo> per(Rete r, Avviso a, TempoReale t, long ora) {
         List<Arrivo> tutti = new ArrayList<>();
-        for (Avviso.Tratta x : a.tratte) tutti.addAll(per(r, x, t, ora));
+        Set<String> visti = new HashSet<>();
+        for (Avviso.Tratta x : a.tratte) if (!x.fermata.isEmpty()) for (Arrivo v : per(r, x, t, ora)) if (visti.add(v.corsa + "|" + v.fermata)) tutti.add(v);
         tutti.sort(Comparator.comparingLong(v -> v.quando));
         return tutti;
     }
@@ -127,7 +128,7 @@ public class Arrivi {
     private static Arrivo nuovo(Rete r, Avviso.Tratta t, String corsa, String verso, long q, int fonte) {
         Arrivo v = new Arrivo();
         v.corsa = corsa; v.linea = t.linea; v.nomeLinea = r.nomeLinea(t.linea); v.verso = verso; v.fermata = t.fermata;
-        v.nomeFermata = r.nomeFermata(t.fermata); v.quando = q; v.fonte = fonte;
+        v.nomeFermata = r.nomeFermata(t.fermata); v.quando = q; v.fonte = fonte; v.vicina = t.vicina; v.metri = t.metri;
         return v;
     }
 
