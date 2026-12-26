@@ -23,6 +23,12 @@ class Archivio {
     static String linee(Context c) { return p(c).getString("linee", ""); }
     static void linee(Context c, String s) { p(c).edit().putString("linee", s).apply(); }
 
+    /** Indirizzo delle immagini del traffico, chiave personale compresa: resta solo sul telefono. Vuoto se manca. */
+    static String traffico(Context c) { return p(c).getString("traffico", ""); }
+    static void traffico(Context c, String s) { p(c).edit().putString("traffico", s).apply(); }
+    static boolean trafficoAcceso(Context c) { return p(c).getBoolean("trafficoAcceso", false); }
+    static void trafficoAcceso(Context c, boolean si) { p(c).edit().putBoolean("trafficoAcceso", si).apply(); }
+
     static synchronized List<Avviso> avvisi(Context c) {
         List<Avviso> l = new ArrayList<>();
         try {

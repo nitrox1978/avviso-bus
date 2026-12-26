@@ -12,7 +12,7 @@ function carica() { stato = JSON.parse(T.stato()); }
 function avvisa(t) { const m = $('#messaggio'); m.textContent = t; m.hidden = false; clearTimeout(avvisa.t); avvisa.t = setTimeout(() => m.hidden = true, 4000); }
 function vai(p, titolo) {
   pagina = p; $('#titolo').textContent = titolo; $('#torna').hidden = p === 'casa' || (p === 'linee' && !stato.dati); $('#imposta').hidden = $('#info').hidden = p !== 'casa';
-  vista.hidden = p === 'mappa'; $('#mappa').hidden = $('#centrami').hidden = p !== 'mappa'; vista.scrollTop = 0;
+  vista.hidden = p === 'mappa'; $('#mappa').hidden = $('#centrami').hidden = $('#traffico').hidden = p !== 'mappa'; vista.scrollTop = 0;
 }
 function giorniTesto(g) {
   if (g === 127) return 'tutti i giorni'; if (g === 31) return 'dal lunedì al venerdì'; if (g === 63) return 'dal lunedì al sabato'; if (g === 96) return 'sabato e domenica';
@@ -75,6 +75,7 @@ function aggiorna() {              // scarica una volta al minuto, i minuti scor
   inPausa(); if (pagina !== 'casa' && pagina !== 'mappa') return;
   if (stato.avvisi.length) T.arrivi();
   timer = setTimeout(aggiorna, 60000); conta = setInterval(ridisegna, 20000);
+  if (pagina === 'mappa' && traffico && Date.now() - oraTraffico > 110000) { oraTraffico = Date.now(); traffico.redraw(); }
   if (pagina === 'mappa' && haPos()) { T.doveSono(); giroIo = setInterval(() => T.doveSono(), 10000); }
 }
 function inPausa() { clearTimeout(timer); clearInterval(conta); clearInterval(giroIo); }
@@ -95,6 +96,20 @@ $('#centrami').onclick = () => {
   if (!stato.gps) return T.permesso('gps');
   vaiDaMe = true; if (io) mappa.setView([io.lat, io.lon], 16); T.doveSono();
 };
+let traffico = null, oraTraffico = 0;
+function mostraTraffico() {        // solo con la mappa aperta: le immagini stanno sopra le strade e sotto bus e fermate
+  const si = !!(stato.chiave && stato.traffico);
+  $('#traffico').setAttribute('aria-pressed', si);
+  if (si === !!traffico) return;
+  if (!si) { traffico.remove(); traffico = null; return; }
+  let detto = false; oraTraffico = Date.now();
+  traffico = L.tileLayer('traffico/{z}/{x}/{y}.png?t={t}', {t: () => Math.floor(oraTraffico / 1000), maxZoom: 19, zIndex: 5, opacity: .85, attribution: 'Traffico © TomTom'}).addTo(mappa);
+  traffico.on('tileerror', () => { if (!detto && pagina === 'mappa') { detto = true; avvisa('Traffico non disponibile. Controlla internet e la chiave nelle impostazioni.'); } });
+}
+$('#traffico').onclick = () => {
+  if (!stato.chiave) { linee(); $('#chiave').scrollIntoView({block: 'center'}); $('#chiave').focus(); return avvisa('Prima incolla qui la tua chiave TomTom'); }
+  T.trafficoAcceso(!stato.traffico); carica(); mostraTraffico(); disegnaMappa();
+};
 function apriMappa(id) {
   idMappa = id; vai('mappa', 'Dove sono i bus');
   if (!mappa) {
@@ -102,14 +117,14 @@ function apriMappa(id) {
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap'}).addTo(mappa);
     strati = L.layerGroup().addTo(mappa);
   }
-  mappa.invalidateSize(); segnaIo(); disegnaMappa(true); aggiorna();
+  mappa.invalidateSize(); mostraTraffico(); segnaIo(); disegnaMappa(true); aggiorna();
 }
 function disegnaMappa(centra) {
   const v = live && live.avvisi[idMappa]; if (!v) return;
   segnaIo(); strati.clearLayers(); const punti = [];
   v.tratte.forEach((t, i) => {
     const p = t.percorso.map(x => [x[0], x[1]]), c = colore(t.linea, t.nome) || (i % 2 ? '#c65a00' : '#7a1522');
-    L.polyline(p, {color: c, weight: 5, opacity: .7}).addTo(strati);
+    L.polyline(p, {color: c, weight: traffico ? 2 : 5, opacity: .7}).addTo(strati);
     t.percorso.forEach(x => L.circleMarker([x[0], x[1]], {radius: 4, color: '#7a1522', weight: 2, fillColor: '#fff', fillOpacity: 1}).bindPopup(esc(x[2])).addTo(strati));
     if (t.lat) { L.circleMarker([t.lat, t.lon], {radius: 10, color: '#fff', weight: 3, fillColor: '#7a1522', fillOpacity: 1}).bindPopup(`<b>${esc(t.nome)}</b> ${esc(t.fermata)}`).addTo(strati); punti.push([t.lat, t.lon]); }
   });
@@ -126,10 +141,28 @@ function linee() {
   vista.innerHTML = `<h3>Quali linee usi?</h3><p class="nota">Scrivile separate da una virgola. Per la metropolitana basta la lettera.</p>
   <label for="q">Linee</label><input id="q" autocomplete="off" placeholder="64, 85, A" value="${esc(stato.linee || '')}">
   <button class="pieno" id="scarica">Scarica gli orari</button><p class="nota">Scarica l’archivio di tutta Roma, alcune decine di MB: ${stato.wifi ? 'sei in Wi-Fi, va bene.' : '<b>non sei in Wi-Fi</b>, userà i dati del telefono.'} Tieni l’app aperta finché finisce.</p><div id="stato"></div>`
-    + (d ? `<h3>Orari sul telefono</h3><p>${d.linee.map(l => targa(l.id, l.nome)).join(' ')}</p><p class="nota">Scaricati il ${new Date(d.creato).toLocaleDateString('it-IT')}.</p><h3>Notifiche</h3><button class="vuoto" id="prova">Prova una notifica</button>` : '');
+    + (d ? `<h3>Orari sul telefono</h3><p>${d.linee.map(l => targa(l.id, l.nome)).join(' ')}</p><p class="nota">Scaricati il ${new Date(d.creato).toLocaleDateString('it-IT')}.</p><h3>Traffico sulla mappa</h3><div id="boxchiave"></div><h3>Notifiche</h3><button class="vuoto" id="prova">Prova una notifica</button>` : '');
   $('#scarica').onclick = () => { const q = $('#q').value.trim(); if (!q) return avvisa('Scrivi almeno una linea'); $('#scarica').disabled = true; avanzamento(0, 'Mi collego'); T.scarica(q); };
+  if (d) boxChiave();
   if (d) $('#prova').onclick = () => { if (!stato.notifiche) T.permesso('notifiche'); else T.prova(); };
   if (stato.scarico) { $('#scarica').disabled = true; avanzamento(0, 'Scarico in corso'); }
+}
+function boxChiave() {
+  const b = $('#boxchiave');
+  if (stato.chiave) {
+    b.innerHTML = '<p class="nota">La chiave TomTom è salvata su questo telefono. Accendi il traffico dal pulsante con le due auto sulla mappa.</p><button class="vuoto" id="toglichiave">Togli la chiave</button>';
+    $('#toglichiave').onclick = () => { T.togliChiave(); carica(); boxChiave(); avvisa('Chiave tolta'); };
+  } else {
+    b.innerHTML = '<p class="nota">Serve una chiave gratuita di TomTom (API key), dal sito developer.tomtom.com. Resta solo su questo telefono.</p><label for="chiave">Chiave TomTom</label><input id="chiave" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><p class="nota errore" id="esito" role="alert"></p><button class="vuoto" id="provachiave">Prova e salva la chiave</button>';
+    $('#provachiave').onclick = () => { const k = $('#chiave').value.trim(); if (!k) return avvisa('Incolla prima la chiave'); $('#esito').textContent = ''; $('#provachiave').disabled = true; $('#provachiave').textContent = 'Provo la chiave…'; T.provaChiave(k); };
+  }
+}
+function chiaveProvata(errore) {
+  carica();
+  if (!errore) avvisa('La chiave funziona: traffico acceso');
+  if (pagina !== 'linee' || !$('#provachiave')) return;
+  if (!errore) return boxChiave();
+  $('#esito').textContent = errore + '.'; $('#provachiave').disabled = false; $('#provachiave').textContent = 'Prova e salva la chiave';
 }
 function avanzamento(p, t) { const s = $('#stato'); if (s) s.innerHTML = `<progress max="100" value="${+p}"></progress><p class="nota">${esc(t)}</p>`; }
 function scaricato(errore) {

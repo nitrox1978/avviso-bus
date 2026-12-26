@@ -47,6 +47,9 @@ jobs:
           java -Xmx400m -cp tmp/classi:tmp/json.jar ProvaReale tmp/veri "$LINEE" | tee -a "$GITHUB_STEP_SUMMARY"
           java -Xmx5g -cp tmp/classi:tmp/json.jar ProvaReale tmp/veri "*"
           java -Xmx5g -cp tmp/classi:tmp/json.jar Confronto tmp/veri
+          for u in "traffic/map/4/tile/flow/relative0/12/2190/1521.png?tileSize=256&key=" "maps/orbis/traffic/tile/flow/12/2190/1521.png?apiVersion=1&style=light&key="; do
+            echo "TOMTOM senza chiave valida: $(curl -s -o /dev/null -w '%{http_code}' "https://api.tomtom.com/${u}chiavefinta")"
+          done
 
       - run: cp app/build/outputs/apk/debug/app-debug.apk AvvisoBus.apk
       - uses: actions/upload-artifact@v4

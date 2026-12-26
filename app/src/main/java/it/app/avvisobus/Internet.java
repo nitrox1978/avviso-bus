@@ -53,6 +53,31 @@ class Internet {
         return t;
     }
 
+    /** Traffico TomTom: servizio stabile e, per le chiavi che valgono solo lì, quello nuovo (Orbis). */
+    private static final String[] TRAFFICO = {
+        "https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?tileSize=256&key=",
+        "https://api.tomtom.com/maps/orbis/traffic/tile/flow/{z}/{x}/{y}.png?apiVersion=1&style=light&key="
+    };
+
+    static HttpURLConnection traffico(String indirizzo, String z, String x, String y) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(indirizzo.replace("{z}", z).replace("{x}", x).replace("{y}", y)).openConnection();
+        c.setConnectTimeout(12000); c.setReadTimeout(12000); c.setRequestProperty("User-Agent", AGENTE);
+        return c;
+    }
+
+    /** Prova la chiave su un'immagine del centro di Roma. Restituisce l'indirizzo da usare, oppure lancia un errore leggibile. */
+    static String provaChiave(String chiave) throws IOException {
+        int codice = 0;
+        for (String base : TRAFFICO) {
+            HttpURLConnection c = traffico(base + chiave, "12", "2190", "1521");
+            try { codice = c.getResponseCode(); } finally { c.disconnect(); }
+            if (codice == 200) return base + chiave;
+        }
+        if (codice == 401 || codice == 403) throw new IOException("TomTom non accetta questa chiave. Controlla di averla copiata tutta e che sia abilitata per Traffic API");
+        if (codice == 429) throw new IOException("Troppe richieste con questa chiave. Riprova più tardi");
+        throw new IOException("TomTom ha risposto con errore " + codice + ". Riprova più tardi");
+    }
+
     static Rete orari(File cartella, List<String> linee, Rete.Avanzamento av) throws IOException {
         File zip = new File(cartella, "orari.zip");
         try {

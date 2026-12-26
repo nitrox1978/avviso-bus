@@ -9,4 +9,6 @@ App Android che avvisa quando il bus sta per arrivare alla fermata, nei giorni e
 
 La chiave in `app/prova.keystore` è una chiave di prova pubblica: serve solo a installare gli aggiornamenti sopra la versione precedente.
 
+Il traffico sulla mappa usa TomTom con una chiave personale, che si inserisce nell'app e non è contenuta in questo repository.
+
 Mappa: © collaboratori di OpenStreetMap. Libreria Leaflet (licenza BSD-2).

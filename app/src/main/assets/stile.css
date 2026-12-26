@@ -71,3 +71,6 @@ dialog p{margin:4px 0 0;color:var(--grigio)}
 dialog .autore{margin-top:14px;color:var(--inchiostro);font-weight:500}
 .io{border-radius:50%;background:#1e9bff;border:3px solid #fff;box-shadow:0 0 0 1px #0a5ea8,0 1px 5px #0008}
 #centrami{position:fixed;right:16px;bottom:40px;z-index:1000;border-radius:50%;background:#fff;color:#0a5ea8;box-shadow:0 1px 6px #0006}
+#traffico{position:fixed;right:16px;top:76px;width:56px;height:56px;padding:10px;z-index:1000;border-radius:50%;background:#fff;color:#0a5ea8;box-shadow:0 1px 6px #0006}
+#traffico[aria-pressed=true]{background:#0a5ea8;color:#fff}
+.errore{color:#a3151f}

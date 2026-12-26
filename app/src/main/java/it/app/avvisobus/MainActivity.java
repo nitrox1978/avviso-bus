@@ -38,6 +38,8 @@ public class MainActivity extends Activity {
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest q) {
                 String u = q.getUrl().toString();
                 if (!u.startsWith(CASA)) return null;
+                List<String> parti = q.getUrl().getPathSegments();
+                if (parti.size() == 4 && parti.get(0).equals("traffico")) return immagineTraffico(parti);
                 String nome = q.getUrl().getLastPathSegment();
                 String tipo = nome == null ? "" : nome.endsWith(".html") ? "text/html" : nome.endsWith(".js") ? "text/javascript" : nome.endsWith(".css") ? "text/css" : "";
                 try { return new WebResourceResponse(tipo, "UTF-8", getAssets().open(String.valueOf(nome))); }
@@ -62,6 +64,19 @@ public class MainActivity extends Activity {
     @Override public void onBackPressed() { web.evaluateJavascript("indietro()", r -> { if (!"true".equals(r)) finish(); }); }
 
     private void js(String s) { runOnUiThread(() -> { if (!isDestroyed()) web.evaluateJavascript("typeof tornato==='function'&&" + s, null); }); }
+
+    /** Le immagini del traffico passano da qui: la chiave non arriva mai alla pagina. */
+    private WebResourceResponse immagineTraffico(List<String> p) {
+        try {
+            String u = Archivio.traffico(this), y = p.get(3).replace(".png", "");
+            if (!u.isEmpty() && (p.get(1) + p.get(2) + y).matches("[0-9]+")) {
+                java.net.HttpURLConnection c = Internet.traffico(u, p.get(1), p.get(2), y);
+                if (c.getResponseCode() == 200) return new WebResourceResponse("image/png", null, c.getInputStream());
+                c.disconnect();
+            }
+        } catch (IOException ignorata) { }
+        return new WebResourceResponse("text/plain", "UTF-8", 502, "Traffico non disponibile", null, new ByteArrayInputStream(new byte[0]));
+    }
 
     private String versione() { try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (PackageManager.NameNotFoundException e) { return ""; } }
     private boolean notificheOk() { return getSystemService(NotificationManager.class).areNotificationsEnabled(); }
@@ -93,7 +108,7 @@ public class MainActivity extends Activity {
                 JSONArray a = new JSONArray();
                 for (Avviso x : Archivio.avvisi(MainActivity.this)) a.put(x.json());
                 ConnectivityManager cm = getSystemService(ConnectivityManager.class);
-                return o.put("versione", versione()).put("avvisi", a).put("linee", Archivio.linee(MainActivity.this)).put("notifiche", notificheOk()).put("batteria", batteriaOk())
+                return o.put("chiave", !Archivio.traffico(MainActivity.this).isEmpty()).put("traffico", Archivio.trafficoAcceso(MainActivity.this)).put("versione", versione()).put("avvisi", a).put("linee", Archivio.linee(MainActivity.this)).put("notifiche", notificheOk()).put("batteria", batteriaOk())
                         .put("sveglie", Sveglia.esatte(MainActivity.this)).put("posizione", Posizioni.permesso(MainActivity.this)).put("gps", Posizioni.accesa(MainActivity.this)).put("scarico", scaricoInCorso).put("wifi", cm.getActiveNetwork() != null && !cm.isActiveNetworkMetered()).toString();
             } catch (JSONException e) { return "{\"avvisi\":[]}"; }
         }
@@ -150,6 +165,21 @@ public class MainActivity extends Activity {
                 Posizione prima = Posizioni.ultima();
                 if (Posizioni.leggi(MainActivity.this, 50) != prima) calcola();
                 else js("cercato()");
+            });
+        }
+
+        @JavascriptInterface public void trafficoAcceso(boolean si) { Archivio.trafficoAcceso(MainActivity.this, si); }
+        @JavascriptInterface public void togliChiave() { Archivio.traffico(MainActivity.this, ""); Archivio.trafficoAcceso(MainActivity.this, false); }
+        @JavascriptInterface public void provaChiave(String chiave) {
+            if (!chiave.matches("[A-Za-z0-9_-]{10,200}")) { js("chiaveProvata(" + JSONObject.quote("Non sembra una chiave: deve avere solo lettere e numeri, senza spazi") + ")"); return; }
+            lavori.execute(() -> {
+                String esito = "null";
+                try {
+                    Archivio.traffico(MainActivity.this, Internet.provaChiave(chiave));
+                    Archivio.trafficoAcceso(MainActivity.this, true);
+                } catch (UnknownHostException | java.net.SocketTimeoutException e) { esito = JSONObject.quote("Internet non disponibile"); }
+                catch (Exception e) { esito = JSONObject.quote(String.valueOf(e.getMessage())); }
+                js("chiaveProvata(" + esito + ")");
             });
         }
 
